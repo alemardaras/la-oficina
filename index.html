@@ -588,7 +588,10 @@
   /* Panel del jugador dentro de la tabla (celular): se abre debajo del jugador tocado */
   tr.panel-fila td { white-space: normal; text-align: left; padding: 0; background: var(--panel); }
   tr.panel-fila .jugador { margin: 6px 0 10px; padding: 14px 12px 16px; }
-  .volver { display: none; }
+  .volver { display: inline-flex; align-items: center; gap: 4px; background: var(--panel-2); border: 0; border-radius: 999px;
+            padding: 6px 14px 6px 10px; margin-bottom: 4px; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--text); }
+  .volver:hover { background: var(--sel); color: var(--acento); }
+  .logo { background: none; border: 0; color: inherit; cursor: pointer; padding: 0; }
 
   @media (max-width: 860px) {
     body { height: auto; }
@@ -608,8 +611,7 @@
     body.ver-detalle aside { display: none; }
     body:not(.ver-detalle) main { display: none; }
     body.ver-detalle main { min-height: 100vh; }
-    .volver { display: inline-block; background: var(--panel-2); border: 0; border-radius: 999px;
-              padding: 7px 14px; margin-bottom: 8px; cursor: pointer; font-weight: 600; }
+    .volver { margin-bottom: 8px; padding: 7px 14px 7px 10px; }
     .esc-grande { width: 48px; height: 48px; }
     .enc-eq { font-size: 14px; }
     .enc-meta > span[aria-hidden] { display: none; }
@@ -632,7 +634,7 @@
 <body>
 <header class="topbar">
   <div class="in">
-    <button class="logo" id="irInicio" title="Picks del día"><span class="ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="8" width="3" height="6.5" rx="1" fill="#fff"/><rect x="6.5" y="4" width="3" height="10.5" rx="1" fill="#fff"/><rect x="11.5" y="1.5" width="3" height="13" rx="1" fill="#fff"/></svg></span>La Oficina <span class="tag">STATS</span></button>
+    <button class="logo" id="irInicio" title="Ir al inicio" aria-label="La Oficina, ir al inicio"><span class="ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="8" width="3" height="6.5" rx="1" fill="#fff"/><rect x="6.5" y="4" width="3" height="10.5" rx="1" fill="#fff"/><rect x="11.5" y="1.5" width="3" height="13" rx="1" fill="#fff"/></svg></span>La Oficina <span class="tag">STATS</span></button>
     <label class="buscador"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M11 11l3.5 3.5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg><input id="buscar" type="search" placeholder="Buscar equipo o liga" aria-label="Buscar equipo o liga"></label>
     <div class="acciones-top">
       <button id="irTalon" class="btn-top" title="Mi talón"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5h10v13l-2-1.3-1.7 1.3L8 13.2 6.3 14.5 4.6 13.2 3 14.5z" fill="none" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.8 5.5h4.4M5.8 8.3h4.4" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg><span class="txt">Mi talón</span><span class="cuenta" id="cuentaTalon" hidden></span></button>
@@ -989,9 +991,39 @@ function abrirPartido(id) {
   if (p && isoLocal(new Date(p.fecha)) !== diaSel) { diaSel = isoLocal(new Date(p.fecha)); ligaSel = ""; pintarDias(); pintarLigas(); }
   if (!$("lista").querySelector(`.partido[data-id="${CSS.escape(id)}"]`)) { $("buscar").value = ""; ligaSel = ""; pintarLigas(); }
   document.body.classList.add("ver-detalle");
+  marcarPaso({ vista: "partido", id });
   pintarLista(); pintarDestacados(); pintarDetalle();
   if (esAngosto()) $("detalle").scrollIntoView({ block: "start" });
   else $("lista").querySelector(".partido.activo")?.scrollIntoView({ block: "nearest" });
+}
+
+// Historial: abrir un partido o el talón suma un paso, así la flecha del navegador (o la de atrás del celular)
+// vuelve a la lista en lugar de salir de la página.
+function marcarPaso(estado) {
+  if (history.state?.vista) history.replaceState(estado, ""); else history.pushState(estado, "");
+}
+// Cierra el partido o el talón y vuelve a la lista (con las picks del día).
+function cerrarDetalle() {
+  verTalon = false; activo = null;
+  document.body.classList.remove("ver-detalle");
+  pintarLista(); pintarDestacados(); pintarDetalle();
+  $("detalle").scrollTop = 0;
+}
+function volver() {
+  if (history.state?.vista) history.back();  // popstate llama a cerrarDetalle
+  else cerrarDetalle();
+}
+window.addEventListener("popstate", () => { if (activo || verTalon) cerrarDetalle(); });
+// Inicio: hoy, todas las ligas, sin búsqueda y arriba de todo.
+function irAlInicio() {
+  if (history.state?.vista) history.replaceState(null, "");
+  cerrarDetalle();
+  $("buscar").value = "";
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  $("lista").scrollTop = 0; $("ligasCar").scrollTo({ left: 0 }); $("destacados").scrollTo({ left: 0 });
+  const hoy = isoLocal(new Date());
+  if (diaSel !== hoy) elegirDia(hoy);
+  else if (ligaSel) { ligaSel = ""; pintarTodo(); }
 }
 
 function volverALista() {
@@ -1289,7 +1321,7 @@ async function copiarTalon(boton) {
 
 function pintarTalon() {
   const cont = $("detalle");
-  const cab = `<button class="volver" data-volver>← Partidos</button>
+  const cab = `<button class="volver" data-volver aria-label="Volver a los partidos"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Volver</button>
     <div class="talon-cab"><div><h2>Mi talón</h2>
       <p class="sup">Los picks quedan guardados en este navegador. Cargá la cuota de cada uno para ver cuánto paga la combinada.</p></div></div>`;
   if (!misPicks.length) {
@@ -1318,6 +1350,7 @@ function pintarTalon() {
 function irATalon() {
   verTalon = true; activo = null;
   document.body.classList.add("ver-detalle");
+  marcarPaso({ vista: "talon" });
   pintarLista(); pintarDestacados(); pintarTalon();
   if (esAngosto()) window.scrollTo({ top: 0 });
 }
@@ -1547,7 +1580,7 @@ function cabecera(p) {
   const marcador = jugado && !sinMarcador(p) ? `<div class="enc-res">${esc(p.gl)} - ${esc(p.gv)}</div>`
     : `<div class="enc-hora">${fmtHora.format(f)}</div>`;
   const estado = jugado ? esc(p.detalle) : isoLocal(f) === isoLocal(new Date()) ? "Hoy" : esc(cap(fmtDia.format(f)));
-  return `<button class="volver" data-volver>← Partidos</button>
+  return `<button class="volver" data-volver aria-label="Volver a los partidos"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Volver</button>
     <div class="encabezado">
       <div class="enc-meta">${escudo(p.ligaLogo, "esc-liga")}<span>${esc(p.liga_nombre)}</span><span aria-hidden="true">·</span>
         <span>${esc(cap(fmtDia.format(f)))}, ${fmtHora.format(f)}</span></div>
@@ -2609,7 +2642,7 @@ $("destacados").addEventListener("click", e => {
   const b = e.target.closest(".rapido"); if (b) abrirPartido(b.dataset.id);
 });
 $("detalle").addEventListener("click", e => {
-  if (e.target.closest("[data-volver]")) { volverALista(); return; }
+  if (e.target.closest("[data-volver]")) { volver(); return; }
   if (e.target.closest("[data-guardar-pick]")) { alternarPickVisible(); return; }
   const quitar = e.target.closest("[data-quitar]");
   if (quitar) {
@@ -2740,12 +2773,7 @@ $("detalle").addEventListener("input", e => {
 });
 $("irTalon").addEventListener("click", irATalon);
 actualizarCuentaTalon();
-$("irInicio").addEventListener("click", () => {
-  verTalon = false;
-  activo = null; document.body.classList.remove("ver-detalle");
-  pintarLista(); pintarDestacados(); pintarDetalle();
-  if (esAngosto()) window.scrollTo({ top: 0 });
-});
+$("irInicio").addEventListener("click", irAlInicio);
 $("cargar").addEventListener("click", () => elegirDia(diaSel, true));
 
 // ---------- app instalable (PWA) ----------
