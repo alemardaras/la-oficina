@@ -301,7 +301,11 @@
   .jcard-cab { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .jcard-av { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 12px;
               background: color-mix(in srgb, var(--c, var(--acento)) 18%, var(--panel)); color: var(--c, var(--acento)); }
-  .jcard-av.grande { width: 52px; height: 52px; font-size: 17px; }
+  .jcard-av { position: relative; overflow: hidden; }
+  .jcard-av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 50%;
+                  background: color-mix(in srgb, var(--c, var(--acento)) 18%, var(--panel)); }
+  .jcard-av { width: 42px; height: 42px; }
+  .jcard-av.grande { width: 64px; height: 64px; font-size: 18px; }
   .jcard-quien { flex: 1; display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
   .jcard-quien b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .jcard-quien small, .jcard-prom small { font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
@@ -1435,10 +1439,10 @@ async function pintarInicio() {
 function irAPick(b) {
   const id = b.dataset.pickPartido, lado = b.dataset.pickLado, jid = b.dataset.pickJ;
   if (activo !== id) abrirPartido(id);
-  vista.lado = lado; vista.jugador = jid; vista.tab = "previa";
+  vista.tab = "remates"; vista.estModo = "jugador"; vista.estLado = lado; vista.estJugador = jid;
   pintarDetalle().then(() => setTimeout(() => {
-    (document.querySelector("tr.fila.sel") || $("panelJugador"))?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, 400));
+    document.querySelector(".est")?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, 300));
 }
 
 // ---------- partidos de un jugador con cualquier equipo (últimos 5) ----------
@@ -1556,7 +1560,6 @@ function cabecera(p) {
     <section id="claves"></section>
     <div class="tabs" role="tablist">
       ${jugado ? `<button role="tab" data-tab="hechos" class="${vista.tab === "hechos" ? "on" : ""}">Hechos</button>` : ""}
-      <button role="tab" data-tab="previa" class="${vista.tab === "previa" ? "on" : ""}">Forma reciente</button>
       ${jugado ? `<button role="tab" data-tab="partido" class="${vista.tab === "partido" ? "on" : ""}">Este partido</button>` : ""}
       <button role="tab" data-tab="remates" class="${vista.tab === "remates" ? "on" : ""}">Estadísticas</button>
     </div>`;
@@ -1566,15 +1569,14 @@ async function pintarDetalle() {
   if (verTalon) { pintarTalon(); return; }
   const p = partidos.find(x => x.id === activo), det = $("detalle");
   if (!p) { pintarInicio(); return; }
-  if (!vista.tab) vista.tab = p.estado === "pre" ? "previa" : "hechos";
-  if (p.estado === "pre" && vista.tab !== "previa" && vista.tab !== "remates") vista.tab = "previa";
+  if (!vista.tab || vista.tab === "previa") vista.tab = p.estado === "pre" ? "remates" : "hechos";
+  if (p.estado === "pre") vista.tab = "remates";
   det.innerHTML = cabecera(p) + `<div id="cuerpo">${cargador("Cargando el partido…")}</div>`;
   pintarClaves(p);
   try {
     if (vista.tab === "remates") await pintarEstadisticas(p);
     else if (vista.tab === "partido") await pintarStatsPartido(p);
-    else if (vista.tab === "hechos") await pintarHechos(p);
-    else await pintarPrevia(p);
+    else await pintarHechos(p);
   } catch (e) {
     if (activo === p.id) $("cuerpo").innerHTML = `<div class="vacio">ESPN no respondió. Revisá tu conexión y volvé a elegir el partido.</div>`;
   }
@@ -1862,11 +1864,26 @@ function leyendaOtros(ps) {
 }
 
 const iniciales = n => String(n || "").split(/\s+/).filter(Boolean).map(x => x[0]).slice(0, 2).join("").toUpperCase();
+// Cara del jugador: foto de 365Scores (si se lo encuentra en el plantel), si no la de ESPN; sin ninguna, quedan las iniciales.
+function avatar(j, fotos, grande = false) {
+  const fuentes = [fotos?.get(j.id), fotoESPN(j.id)].filter(Boolean);
+  return `<span class="jcard-av${grande ? " grande" : ""}" aria-hidden="true"><span>${esc(iniciales(j.nombre))}</span>${fuentes.length
+    ? `<img src="${esc(fuentes[0])}" data-alt="${esc(fuentes.slice(1).join(" "))}" alt="" loading="lazy" onerror="fotoFalla(this)">` : ""}</span>`;
+}
+function fotosEquipo(j365, esLocal, jugadores) {
+  const plantel = lado365(j365, esLocal)?.plantel || [], fotos = new Map();
+  if (!plantel.length) return fotos;
+  for (const j of jugadores) {
+    const m = emparejar(j.nombre, j.nombre, null, plantel);
+    if (m?.foto) fotos.set(j.id, m.foto);
+  }
+  return fotos;
+}
 
-function cardJugador(f, metrica) {
+function cardJugador(f, metrica, fotos) {
   const [nombreM, color] = METRICAS_EQ[metrica];
   return `<button class="jcard" data-est-j="${esc(f.j.id)}" style="--c:${color}">
-    <span class="jcard-cab"><span class="jcard-av" aria-hidden="true">${esc(iniciales(f.j.nombre))}</span>
+    <span class="jcard-cab">${avatar(f.j, fotos)}
       <span class="jcard-quien"><b>${esc(f.j.nombre)}</b><small>${esc(f.j.pos && f.j.pos !== "SUB" ? f.j.pos + " · " : "")}${f.ps.length} PJ · ${f.tit} titular</small></span>
       <span class="jcard-prom"><b>${r1(f.prom[metrica])}</b><small>${esc(METRICAS_EQ[metrica][2].toLowerCase())}/PJ</small></span></span>
     ${barrasItem(f.ps, metrica, color, f.prom[metrica])}${leyendaOtros(f.ps)}
@@ -1888,7 +1905,7 @@ async function pintarEstadisticas(p) {
   const cuerpo = $("cuerpo"), clave = `${modo}|${lado}|${N}`;
   if (cuerpo.querySelector(".est")?.dataset.clave !== clave)
     cuerpo.innerHTML = `<section class="est" data-clave="${clave}">${cab}${cargador(`Trayendo los últimos partidos de ${nombreEq}…`)}</section>`;
-  const forma = await formaEquipo(teamId, p.fecha, partidosAPedir(N));
+  const [forma, j365] = await Promise.all([formaEquipo(teamId, p.fecha, partidosAPedir(N)), modo === "jugador" ? juego365(p) : null]);
   if (activo !== p.id || vista.tab !== "remates" || `${vista.estModo}|${vista.estLado}|${vista.estN}` !== clave) return;
   let html;
 
@@ -1917,13 +1934,14 @@ async function pintarEstadisticas(p) {
       return { j, ps, prom, tit: ps.filter(x => x.titular).length };
     }).filter(f => f.ps.length);
     const sel = vista.estJugador && filas.find(f => f.j.id === vista.estJugador);
+    const fotos = fotosEquipo(j365, lado === "home", filas.map(f => f.j));
     if (!filas.length) {
       html = `<div class="vacio">ESPN no tiene estadísticas por jugador de los partidos anteriores de ${esc(nombreEq)}.</div>`;
     } else if (sel) {
       const ks = Object.keys(METRICAS_EQ).filter(k => k !== "atajadas" || esArquero(sel.j) || sel.prom.atajadas > 0);
       const conMin = sel.ps.filter(x => x.minutos != null);
       html = `<button class="rem-volver" data-est-volver>← Jugadores</button>
-        <div class="jhead"><span class="jcard-av grande" aria-hidden="true">${esc(iniciales(sel.j.nombre))}</span>
+        <div class="jhead">${avatar(sel.j, fotos, true)}
           <div><h3>${esc(sel.j.nombre)}</h3>
           <div class="sup">${esc(nombreEq)}${sel.j.pos && sel.j.pos !== "SUB" ? ` · ${esc(sel.j.pos)}` : ""} · últimos ${sel.ps.length} partidos · ${sel.tit} de titular${
             conMin.length ? ` · ${Math.round(conMin.reduce((a, x) => a + x.minutos, 0) / conMin.length)}' por partido` : ""}</div></div></div>
@@ -1940,7 +1958,7 @@ async function pintarEstadisticas(p) {
         <div class="est-sub chips" role="group" aria-label="Ordenar por">
           ${Object.entries(METRICAS_EQ).map(([k, [t, c]]) => `<button data-est-metrica="${k}" class="${k === m ? "on" : ""}" style="--c:${c}">${t}</button>`).join("")}</div>
         <p class="sup est-ayuda">Ordenados por ${esc(METRICAS_EQ[m][0].toLowerCase())} por partido, en sus últimos ${N} partidos${otros ? "" : ` con ${esc(nombreEq)}`}. Tocá un jugador para ver todas sus estadísticas.</p>
-        <div class="jcards">${filas.map(f => cardJugador(f, m)).join("")}</div>`;
+        <div class="jcards">${filas.map(f => cardJugador(f, m, fotos)).join("")}</div>`;
     }
   }
   cuerpo.innerHTML = `<section class="est" data-clave="${clave}">${cab}${html}</section>`;
