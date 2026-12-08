@@ -1902,7 +1902,11 @@ async function pintarEstadisticas(p) {
       <div class="seg est-eqs" role="group" aria-label="Equipo">${seg("est-lado", [["home", `${escudo(p.logoL)}<span>${esc(p.local)}</span>`], ["away", `${escudo(p.logoV)}<span>${esc(p.visitante)}</span>`]], lado)}</div>
       <div class="seg" role="group" aria-label="Partidos">${seg("est-n", [[5, "Últ. 5"], [10, "Últ. 10"], [15, "Últ. 15"]], N)}</div>
     </div>`;
-  const cuerpo = $("cuerpo"), clave = `${modo}|${lado}|${N}`;
+  if (!$("estCont")) {
+    $("cuerpo").innerHTML = `<section class="xi" id="alineacion"><h4>Alineaciones</h4><div class="campo-espera ${esAngosto() ? "medio" : ""}"></div></section><div id="estCont"></div>`;
+    pintarAlineacion(p);
+  } else if (esAngosto() && vista.lado !== lado) pintarAlineacion(p);  // celular: media cancha del equipo elegido
+  const cuerpo = $("estCont"), clave = `${modo}|${lado}|${N}`;
   if (cuerpo.querySelector(".est")?.dataset.clave !== clave)
     cuerpo.innerHTML = `<section class="est" data-clave="${clave}">${cab}${cargador(`Trayendo los últimos partidos de ${nombreEq}…`)}</section>`;
   const [forma, j365] = await Promise.all([formaEquipo(teamId, p.fecha, partidosAPedir(N)), modo === "jugador" ? juego365(p) : null]);
@@ -2329,7 +2333,7 @@ const nombreCancha = j => String(j.corto || j.nombre || "").replace(/^(\p{Lu}\.\
 // Ficha HTML sobre la cancha: foto (365Scores → ESPN → camiseta → dorsal), % arriba de la foto y nombre siempre abajo.
 // x, y en % del ancho y alto de la cancha.
 function fichaJugador(j, x, y, color, lado, ancho) {
-  const sel = j.id === vista.jugador, pct = j.est?.pct != null ? Math.round(j.est.pct * 100) : null;
+  const sel = j.id === vista.estJugador, pct = null;
   const fuentes = [j.foto, fotoESPN(j.espn ? j.id : null), j.camiseta ? urlCamiseta(j.camiseta) : null].filter(Boolean);
   const img = fuentes.length ? `<img src="${esc(fuentes[0])}" data-alt="${esc(fuentes.slice(1).join(" "))}" alt="" loading="lazy" decoding="async" onerror="fotoFalla(this)">` : "";
   const clic = j.espn ? ` data-xi="${esc(j.id)}" data-xi-lado="${lado}" tabindex="0" role="button"` : "";
@@ -2349,14 +2353,14 @@ function programarRefresco(p, confirmadas, previo = { h: false, a: false }) {
   // antes del partido, si falta alguna alineación, se vuelve a consultar ESPN cada 2 minutos
   if (p.estado !== "pre" || confirmadas || faltan > 6 * 36e5) return;
   tRefresco = setTimeout(async () => {
-    if (activo !== p.id || vista.tab !== "previa" || !$("alineacion")) return;
+    if (activo !== p.id || vista.tab !== "remates" || !$("alineacion")) return;
     delete resumenes[p.id];
     const r = await resumen(p.id).catch(() => null);
     const ok = id => (r?.convocados?.[id] || []).filter(j => j.titular).length >= 11;
     const j = await juego365(p);  // el detalle de 365Scores se renueva solo cada 2 minutos
-    if (activo !== p.id || vista.tab !== "previa") return;
+    if (activo !== p.id || vista.tab !== "remates") return;
     const h = ok(p.homeId) || !!lado365(j, true)?.confirmada, a = ok(p.awayId) || !!lado365(j, false)?.confirmada;
-    if ((h && !previo.h) || (a && !previo.a)) pintarDetalle();  // salió una alineación: se repinta todo (tabla incluida)
+    if ((h && !previo.h) || (a && !previo.a)) pintarAlineacion(p);  // salió una alineación: se repinta la cancha
     else programarRefresco(p, false, previo);
   }, 120e3);
 }
@@ -2406,6 +2410,7 @@ function fichasEquipo(ubicados, posicion, color, lado, medio) {
 }
 
 async function pintarAlineacion(p) {
+  vista.lado = vista.estLado;
   const n = Math.max(vista.n, 10);
   try {
     const [fh, fa, actual, j365] = await Promise.all([formaEquipo(p.homeId, p.fecha, n), formaEquipo(p.awayId, p.fecha, n),
@@ -2445,7 +2450,7 @@ async function pintarAlineacion(p) {
       svg = `<div class="campo-wrap" role="group" aria-label="Alineaciones"><svg viewBox="0 0 ${W} ${H}" class="campo" aria-hidden="true"><g class="tiza">${lineasCancha(W, H, false)}</g></svg><div class="fichas">${fh2}${fa2}</div></div>`;
       cont.innerHTML = `<h4>Alineaciones</h4>${svg}<div class="xi-notas">${nota(p.local, xh)}${nota(p.visitante, xa)}</div>`;
     }
-    cont.querySelector(".xi-notas").insertAdjacentHTML("beforeend", `<span>El % es cuántas veces superó ${r1(vista.linea)} ${stat} en sus últimos ${vista.n} partidos con su equipo. Tocá un jugador para ver su gráfico.</span>`);
+    cont.querySelector(".xi-notas").insertAdjacentHTML("beforeend", `<span>Tocá un jugador para ver sus estadísticas.</span>`);
   } catch {
     const cont = $("alineacion");
     if (cont) cont.innerHTML = `<h4>Alineaciones</h4><div class="vacio">No se pudo traer la alineación de ESPN ni de 365Scores.</div>`;
@@ -2454,12 +2459,11 @@ async function pintarAlineacion(p) {
 
 function elegirDesdeCancha(g) {
   const id = g.dataset.xi, lado = g.dataset.xiLado;
-  if (!id) return;
-  if (lado !== vista.lado) { vista.lado = lado; vista.jugador = id; pintarDetalle(); return; }
-  const fila = document.querySelector(`.jug[data-j="${CSS.escape(id)}"], tr.fila[data-j="${CSS.escape(id)}"]`);
-  if (fila) elegirFila(fila); else { vista.jugador = id; pintarDetalle(); }
-  document.querySelectorAll("#alineacion .ficha").forEach(f => f.classList.toggle("elegida", f.dataset.xi === id));
-  const p = partidos.find(x => x.id === activo); if (p) pintarAlineacion(p);
+  const p = partidos.find(x => x.id === activo);
+  if (!id || !p) return;
+  vista.estModo = "jugador"; vista.estLado = lado; vista.estJugador = id;
+  document.querySelectorAll("#alineacion .ficha").forEach(f => f.classList.toggle("sel", f.dataset.xi === id));
+  pintarEstadisticas(p).then(() => $("estCont")?.scrollIntoView({ block: "start", behavior: "smooth" })).catch(() => {});
 }
 
 let plantelActual = null;
@@ -2647,7 +2651,8 @@ $("detalle").addEventListener("click", e => {
     const p = partidos.find(x => x.id === activo);
     if (p) pintarEstadisticas(p).then(() => {
       if (d.estJ || "estVolver" in d) $("cuerpo")?.querySelector(".est")?.scrollIntoView({ block: "start", behavior: "smooth" });
-    }).catch(() => { $("cuerpo").innerHTML = `<div class="vacio">ESPN no respondió. Revisá tu conexión y volvé a elegir el partido.</div>`; });
+    }).catch(() => { ($("estCont") || $("cuerpo")).innerHTML = `<div class="vacio">ESPN no respondió. Revisá tu conexión y volvé a elegir el partido.</div>`; });
+    if (p && (d.estLado || d.estJ || "estVolver" in d)) pintarAlineacion(p);  // la cancha marca al jugador elegido
     return;
   }
   const tab = e.target.closest("[data-tab]");
